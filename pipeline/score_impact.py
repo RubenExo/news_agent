@@ -27,8 +27,9 @@ MIN_RELEVANCE = IMPACT["min_relevance"]          # only articles at least this r
 MAX_ARTICLES = IMPACT["max_articles_per_run"]    # caps Groq usage per run (free daily token limit)
 MAX_RETRIES = IMPACT["max_retries"]              # retries when Groq rate-limits a call
 
-# A short rate-limit wait is per-minute; a long one means the daily limit is used up.
-MAX_WAIT_SECONDS = 120
+# Per-minute limits ask for waits of a few minutes; the daily limit asks for
+# much longer. Anything over this is treated as "done for today".
+MAX_WAIT_SECONDS = 600
 
 # One JSON object per line: the LLM's answer for one article. Survives a database wipe.
 RESULTS_PATH = db_ops.PROJECT_ROOT / "data" / "impact_results.jsonl"
