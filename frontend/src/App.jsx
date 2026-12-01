@@ -1,6 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 
-const BINS = 20;
+// Relevance is stored 0..1 in four steps (none, mentioned, secondary, primary).
+const LEVELS = ["None", "Mentioned", "Secondary", "Primary"];
+const levelOf = (relevance) => Math.round(relevance * 3);
+
+// Impact is stored -1..1 in five steps.
+const IMPACTS = {
+  "-1": { label: "Strongly negative", mark: "▼▼", tone: "down" },
+  "-0.5": { label: "Negative", mark: "▼", tone: "down" },
+  "0": { label: "Neutral", mark: "–", tone: "flat" },
+  "0.5": { label: "Positive", mark: "▲", tone: "up" },
+  "1": { label: "Strongly positive", mark: "▲▲", tone: "up" },
+};
+const impactOf = (value) => IMPACTS[String(value)] ?? IMPACTS["0"];
+
+// Companies with this many articles or fewer are hidden from the tabs. The impact
+// step adds companies an article mentions, and most of those have only a few.
+const MIN_ARTICLES = 20;
 
 const timeFormat = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const dateFormat = new Intl.DateTimeFormat("en", { day: "numeric", month: "short" });
@@ -18,11 +34,21 @@ async function getJson(url) {
   return response.json();
 }
 
+const SORTS = {
+  relevance: { label: "Most relevant", compare: (a, b) => b.relevance - a.relevance },
+  newest: { label: "Newest", compare: (a, b) => b.published_at - a.published_at },
+  impact: {
+    label: "Biggest impact",
+    // analysed articles first, strongest impact (either way) first
+    compare: (a, b) => (b.impact == null ? -1 : Math.abs(b.impact)) - (a.impact == null ? -1 : Math.abs(a.impact)),
+  },
+};
+
 export default function App() {
   const [companies, setCompanies] = useState([]);
   const [ticker, setTicker] = useState(null);
   const [articles, setArticles] = useState([]);
-  const [threshold, setThreshold] = useState(0.5);
+  const [minLevel, setMinLevel] = useState(2);
   const [sort, setSort] = useState("relevance");
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -30,9 +56,10 @@ export default function App() {
   useEffect(() => {
     getJson("/api/companies")
       .then((rows) => {
-        setCompanies(rows);
-        setTicker(rows[0]?.ticker ?? null);
-        if (!rows.length) setLoading(false);
+        const shownCompanies = rows.filter((c) => c.articles > MIN_ARTICLES);
+        setCompanies(shownCompanies);
+        setTicker(shownCompanies[0]?.ticker ?? null);
+        if (!shownCompanies.length) setLoading(false);
       })
       .catch(() => {
         setError("Can't reach the API. Start it from the project folder with: python -m pipeline.api");
@@ -49,29 +76,28 @@ export default function App() {
       .finally(() => setLoading(false));
   }, [ticker]);
 
-  const bins = useMemo(() => {
-    const counts = Array(BINS).fill(0);
-    for (const a of articles) {
-      if (a.relevance == null) continue;
-      counts[Math.min(BINS - 1, Math.floor(a.relevance * BINS))] += 1;
-    }
+  const scored = useMemo(() => articles.filter((a) => a.relevance != null), [articles]);
+
+  const levelCounts = useMemo(() => {
+    const counts = [0, 0, 0, 0];
+    for (const a of scored) counts[levelOf(a.relevance)] += 1;
     return counts;
-  }, [articles]);
+  }, [scored]);
 
-  const shown = useMemo(() => {
-    const kept = articles.filter((a) => a.relevance != null && a.relevance >= threshold);
-    if (sort === "newest") kept.sort((a, b) => b.published_at - a.published_at);
-    return kept;
-  }, [articles, threshold, sort]);
+  const shown = useMemo(
+    () => scored.filter((a) => levelOf(a.relevance) >= minLevel).sort(SORTS[sort].compare),
+    [scored, minLevel, sort]
+  );
 
-  const unscored = articles.filter((a) => a.relevance == null).length;
-  const tallest = Math.max(1, ...bins);
+  const analysed = shown.filter((a) => a.analysed).length;
+  const unscored = articles.length - scored.length;
+  const tallest = Math.max(1, ...levelCounts);
 
   return (
     <div className="page">
       <header className="masthead">
-        <h1>News relevance</h1>
-        <p>How closely each article is about the company, scored by Jeff from 0 to 1.</p>
+        <h1>Company news</h1>
+        <p>Articles ranked by how much they're about each company, with the likely effect on its stock where analysed.</p>
       </header>
 
       {error && <p className="notice">{error}</p>}
@@ -84,10 +110,14 @@ export default function App() {
               role="tab"
               aria-selected={c.ticker === ticker}
               className="ticker"
+              title={c.company_name ?? undefined}
               onClick={() => setTicker(c.ticker)}
             >
               <span className="ticker-symbol">{c.ticker}</span>
-              <span className="ticker-count">{c.articles.toLocaleString()} articles</span>
+              <span className="ticker-count">
+                {c.company_name ? `${c.company_name}, ` : ""}
+                {c.articles.toLocaleString()} articles
+              </span>
             </button>
           ))}
         </nav>
@@ -95,39 +125,35 @@ export default function App() {
 
       {ticker && (
         <section className="filter" aria-label="Relevance filter">
-          <div className="histogram" aria-hidden="true">
-            {bins.map((count, i) => (
-              <div
-                key={i}
-                className={i / BINS >= threshold - 1e-9 ? "bar on" : "bar"}
-                // square root, so the few high-relevance articles still show up
-                style={{ height: `${Math.sqrt(count / tallest) * 100}%` }}
-              />
+          <div className="levels" role="radiogroup" aria-label="Show articles at least this relevant">
+            {LEVELS.map((name, level) => (
+              <button
+                key={name}
+                role="radio"
+                aria-checked={level === minLevel}
+                className={level >= minLevel ? "level on" : "level"}
+                onClick={() => setMinLevel(level)}
+              >
+                <span className="level-bar-area">
+                  <span className="level-bar" style={{ height: `${Math.sqrt(levelCounts[level] / tallest) * 100}%` }} />
+                </span>
+                <span className="level-name">{name}</span>
+                <span className="level-count">{levelCounts[level].toLocaleString()}</span>
+              </button>
             ))}
           </div>
-          <input
-            className="slider"
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            value={threshold}
-            onChange={(e) => setThreshold(Number(e.target.value))}
-            aria-label="Minimum relevance"
-          />
           <div className="filter-row">
             <p className="filter-summary">
-              <strong>{shown.length.toLocaleString()}</strong> of {articles.length.toLocaleString()} articles
-              score {threshold.toFixed(2)} or higher
-              {unscored > 0 && <>, {unscored} not scored yet</>}
+              <strong>{shown.length.toLocaleString()}</strong> articles at{" "}
+              {minLevel === 3 ? "primary" : `${LEVELS[minLevel].toLowerCase()} or above`}, {analysed} with impact analysed
+              {unscored > 0 && <>; {unscored} not scored yet</>}
             </p>
             <div className="sort" role="group" aria-label="Sort">
-              <button aria-pressed={sort === "relevance"} onClick={() => setSort("relevance")}>
-                Most relevant
-              </button>
-              <button aria-pressed={sort === "newest"} onClick={() => setSort("newest")}>
-                Newest
-              </button>
+              {Object.entries(SORTS).map(([key, { label }]) => (
+                <button key={key} aria-pressed={sort === key} onClick={() => setSort(key)}>
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
         </section>
@@ -137,31 +163,61 @@ export default function App() {
         <p className="notice">No articles yet. Run python main.py to fetch and score some.</p>
       )}
 
-      {!loading && ticker && shown.length === 0 && articles.length > 0 && (
-        <p className="notice">No articles score {threshold.toFixed(2)} or higher. Lower the slider to see more.</p>
+      {!loading && ticker && shown.length === 0 && scored.length > 0 && (
+        <p className="notice">No articles at this level. Pick a lower level to see more.</p>
       )}
 
       <ol className="articles">
-        {shown.map((a) => (
-          <li key={a.id} className="article">
-            <div className="score">
-              <span className="score-value">{a.relevance.toFixed(2)}</span>
-              <span className="score-track">
-                <span className="score-fill" style={{ width: `${a.relevance * 100}%` }} />
-              </span>
-            </div>
-            <div className="body">
-              <a className="headline" href={a.url} target="_blank" rel="noreferrer">
-                {a.headline}
-              </a>
-              {a.summary && a.summary !== a.headline && <p className="summary">{a.summary}</p>}
-              <p className="meta">
-                <span>{a.source}</span>
-                <time dateTime={new Date(a.published_at * 1000).toISOString()}>{when(a.published_at)}</time>
-              </p>
-            </div>
-          </li>
-        ))}
+        {shown.map((a) => {
+          const level = levelOf(a.relevance);
+          const impact = a.impact == null ? null : impactOf(a.impact);
+          const moved = a.others.filter((o) => o.impact !== 0);
+          return (
+            <li key={a.id} className="article">
+              <div className="relevance" title={`Relevance ${a.relevance.toFixed(2)}`}>
+                <span className="relevance-name">{LEVELS[level]}</span>
+                <span className="relevance-meter" aria-hidden="true">
+                  {[1, 2, 3].map((step) => (
+                    <span key={step} className={step <= level ? "pip on" : "pip"} />
+                  ))}
+                </span>
+              </div>
+              <div className="body">
+                <a className="headline" href={a.url} target="_blank" rel="noreferrer">
+                  {a.headline}
+                </a>
+                {a.summary && a.summary !== a.headline && <p className="summary">{a.summary}</p>}
+                {moved.length > 0 && (
+                  <div className="others">
+                    <span className="others-label">Also moves</span>
+                    {moved.map((o) => {
+                      const other = impactOf(o.impact);
+                      return (
+                        <span key={o.ticker} className={`chip ${other.tone}`} title={`${other.label} for ${o.ticker}`}>
+                          {o.ticker} <span aria-hidden="true">{other.mark}</span>
+                          <span className="visually-hidden">{other.label}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="meta">
+                  <span>{a.source}</span>
+                  <time dateTime={new Date(a.published_at * 1000).toISOString()}>{when(a.published_at)}</time>
+                </p>
+              </div>
+              <div className="impact-col">
+                {impact && (
+                  <div className={`impact-badge ${impact.tone}`}>
+                    <span className="impact-mark" aria-hidden="true">{impact.mark}</span>
+                    <span className="impact-label">{impact.label}</span>
+                    <span className="impact-for">for {ticker}</span>
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ol>
     </div>
   );

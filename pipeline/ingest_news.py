@@ -41,6 +41,10 @@ def backfill(tickers=None, days=INGEST["days"]):
     if tickers is None:
         tickers = DEFAULT_TICKERS
 
+    for ticker in tickers:
+        if fetch_news.get_company_profile(ticker) is None:
+            raise ValueError(f"Finnhub has no profile for {ticker}; check the tickers in config/defaults.json")
+
     today = date.today()
     start = today - timedelta(days=days)
     conn = db_ops.init_db()

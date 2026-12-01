@@ -6,6 +6,11 @@
   --line: #cdd5de;
   --accent: #2546c7;
   --accent-soft: #b9c6f2;
+  --up: #17784c;
+  --down: #c0362c;
+  --up-soft: #d9efe3;
+  --down-soft: #f7dcd8;
+  --flat-soft: #dde3ea;
 
   color-scheme: light;
   font-family: "Archivo", system-ui, sans-serif;
@@ -23,6 +28,11 @@
     --line: #2c3642;
     --accent: #7e97ff;
     --accent-soft: #33416e;
+    --up: #4cc38a;
+    --down: #ff8a80;
+    --up-soft: #183a2a;
+    --down-soft: #48231f;
+    --flat-soft: #26303b;
     color-scheme: dark;
   }
 }
@@ -48,7 +58,7 @@ button {
 }
 
 .page {
-  max-width: 920px;
+  max-width: 1040px;
   margin: 0 auto;
   padding: 40px 24px 80px;
 }
@@ -129,28 +139,60 @@ button {
   border-radius: 6px;
 }
 
-.histogram {
+.levels {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.level {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 0 0 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.level[aria-checked="true"] {
+  border-bottom-color: var(--ink);
+}
+
+.level-bar-area {
   display: flex;
   align-items: flex-end;
-  gap: 3px;
-  height: 64px;
+  height: 56px;
 }
 
-.bar {
-  flex: 1;
+.level-bar {
+  width: 100%;
   min-height: 2px;
   background: var(--line);
-  border-radius: 2px 2px 0 0;
+  border-radius: 3px 3px 0 0;
 }
 
-.bar.on {
+.level.on .level-bar {
   background: var(--accent);
 }
 
-.slider {
-  width: 100%;
-  margin: 8px 0 12px;
-  accent-color: var(--accent);
+.level-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.level:not(.on) .level-name {
+  color: var(--muted);
+}
+
+.level-count {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .filter-row {
@@ -202,38 +244,128 @@ button {
 
 .article {
   display: grid;
-  grid-template-columns: 64px 1fr;
+  grid-template-columns: 92px 1fr 140px;
   gap: 20px;
   padding: 18px 0;
   border-bottom: 1px solid var(--line);
 }
 
-.score {
+.relevance {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-top: 2px;
+  padding-top: 3px;
 }
 
-.score-value {
-  font-size: 1.35rem;
+.relevance-name {
+  font-size: 0.95rem;
   font-weight: 700;
   font-variation-settings: "wdth" 112;
-  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
-.score-track {
-  height: 4px;
-  background: var(--line);
-  border-radius: 2px;
+.relevance-meter {
+  display: flex;
+  gap: 3px;
 }
 
-.score-fill {
-  display: block;
-  height: 100%;
-  background: var(--accent);
+.pip {
+  width: 18px;
+  height: 4px;
   border-radius: 2px;
+  background: var(--line);
+}
+
+.pip.on {
+  background: var(--accent);
+}
+
+/* Impact: the selected company's gets its own column */
+
+.impact-badge {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border-left: 4px solid currentColor;
+}
+
+.impact-badge.up {
+  color: var(--up);
+  background: var(--up-soft);
+}
+
+.impact-badge.down {
+  color: var(--down);
+  background: var(--down-soft);
+}
+
+.impact-badge.flat {
+  color: var(--muted);
+  background: var(--flat-soft);
+}
+
+.impact-mark {
+  font-size: 1.3rem;
+  line-height: 1;
+  letter-spacing: -0.1em;
+}
+
+.impact-label {
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.impact-for {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
+.others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 0.8rem;
+}
+
+.others-label {
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip.up {
+  color: var(--up);
+  background: var(--up-soft);
+}
+
+.chip.down {
+  color: var(--down);
+  background: var(--down-soft);
+}
+
+.chip.flat {
+  color: var(--muted);
+  background: var(--flat-soft);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .body {
@@ -283,13 +415,20 @@ button {
     gap: 8px;
   }
 
-  .score {
+  .relevance {
     flex-direction: row;
     align-items: center;
+    gap: 10px;
   }
 
-  .score-track {
-    width: 80px;
+  .impact-col:empty {
+    display: none;
+  }
+
+  .impact-badge {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
   }
 }
 

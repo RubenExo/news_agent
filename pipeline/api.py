@@ -8,7 +8,11 @@ import sqlite3 as sql
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from pipeline.database_operations import DB_PATH
+from pathlib import Path
+
+# Same file as database_operations.DB_PATH. Not imported from there, because that
+# module pulls in fetch_news, which needs FINNHUB_API_KEY; the API needs no keys.
+DB_PATH = Path(__file__).resolve().parent.parent / "db" / "news.db"
 
 HOST = "127.0.0.1"
 PORT = 8000
@@ -37,9 +41,13 @@ def get_companies(conn):
 
 
 def get_articles(conn, ticker):
+    """One company's articles with relevance and impact. Each article also lists
+    the impact on the other companies it affects (empty until analysed)."""
     rows = conn.execute(
         """
-        SELECT a.id, a.headline, a.summary, a.url, a.source, a.published_at, ac.relevance
+        SELECT a.id, a.headline, a.summary, a.url, a.source, a.published_at,
+               a.impact_scored_at IS NOT NULL AS analysed,
+               ac.relevance, ac.impact
         FROM article_company ac
         JOIN articles a  ON a.id = ac.article_id
         JOIN companies c ON c.id = ac.company_id
@@ -48,7 +56,32 @@ def get_articles(conn, ticker):
         """,
         (ticker,),
     ).fetchall()
-    return [dict(row) for row in rows]
+
+    others = {}
+    for row in conn.execute(
+        """
+        SELECT ac.article_id, c.ticker, ac.impact
+        FROM article_company ac
+        JOIN companies c ON c.id = ac.company_id
+        WHERE ac.impact IS NOT NULL AND c.ticker != ?
+          AND ac.article_id IN (
+              SELECT ac2.article_id FROM article_company ac2
+              JOIN companies c2 ON c2.id = ac2.company_id
+              WHERE c2.ticker = ?
+          )
+        ORDER BY ac.impact DESC
+        """,
+        (ticker, ticker),
+    ):
+        others.setdefault(row["article_id"], []).append({"ticker": row["ticker"], "impact": row["impact"]})
+
+    articles = []
+    for row in rows:
+        article = dict(row)
+        article["analysed"] = bool(article["analysed"])
+        article["others"] = others.get(article["id"], [])
+        articles.append(article)
+    return articles
 
 
 class Handler(BaseHTTPRequestHandler):
