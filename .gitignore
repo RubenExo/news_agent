@@ -1,0 +1,13 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Local data (rebuilt by ingest_news.py)
+db/*.db
+
+# Secrets
+.env
+
+# IDE
+.idea/
