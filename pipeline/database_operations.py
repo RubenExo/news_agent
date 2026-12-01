@@ -1,8 +1,9 @@
 import sqlite3 as sql
 from pathlib import Path
 
-DB_PATH = Path(__file__).parent / "db" / "news.db"
-SCHEMA_PATH = Path(__file__).parent / "db_schema" / "schema.sql"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DB_PATH = PROJECT_ROOT / "db" / "news.db"
+SCHEMA_PATH = PROJECT_ROOT / "db_schema" / "schema.sql"
 
 def init_db():
     conn = sql.connect(DB_PATH)

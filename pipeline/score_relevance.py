@@ -1,20 +1,23 @@
 import jeff
-import database_operations as db_ops
+from pipeline import database_operations as db_ops
+from pipeline.config import RELEVANCE
 import sqlite3 as sql
 import datetime
 
-MAX_BATCH = 256  # Jeff refuses more than 256 inputs in one .many() call
+MAX_BATCH = RELEVANCE["max_batch"]  # Jeff refuses more than 256 inputs in one .many() call
 
 # Summaries longer than this are scored by their headline instead. Jeff refuses
 # inputs over its token limit (it doesn't say what that is), so stay well clear.
 # Your longest summary is ~960 characters.
-MAX_SUMMARY_CHARS = 1500
+MAX_SUMMARY_CHARS = RELEVANCE["max_summary_chars"]
+
+PARTLY_WEIGHT = RELEVANCE["partly_weight"]
 
 
 def init_model():
     # backend="torch" still runs on the GPU when CUDA is available. Jeff's "fast"
     # backend needs Triton, which has no official Windows build.
-    client = jeff.Jeff.local(["passage-relevant"], backend="torch")
+    client = jeff.Jeff.local(["passage-relevant"], backend=RELEVANCE["backend"])
     return client
 
 
@@ -62,9 +65,9 @@ def score_company_relevance(client, company_ticker):
             for start in range(0, len(texts), MAX_BATCH)
             for decision in check.many(texts[start:start + MAX_BATCH])
         ]
-        # yes counts fully, partly counts half
+        # yes counts fully, partly counts PARTLY_WEIGHT (0.5 = half)
         scores = [
-            decision.probabilities.get("yes", 0.0) + 0.5 * decision.probabilities.get("partly", 0.0)
+            decision.probabilities.get("yes", 0.0) + PARTLY_WEIGHT * decision.probabilities.get("partly", 0.0)
             for decision in decisions
         ]
 

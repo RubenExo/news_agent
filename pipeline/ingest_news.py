@@ -1,17 +1,16 @@
 from datetime import date, timedelta
 import time
-
 import requests
+from pipeline import fetch_news
+from pipeline import database_operations as db_ops
+from pipeline.config import TICKERS, INGEST
 
-import fetch_news
-import database_operations
-
-DEFAULT_TICKERS = ["NVDA", "AAPL", "MSFT"]
+DEFAULT_TICKERS = TICKERS
 
 # Finnhub's free tier allows 60 calls a minute. Pausing a bit over a second
 # between calls keeps us under that no matter how many tickers or days we do.
-SECONDS_BETWEEN_CALLS = 1.1
-MAX_RETRIES = 3
+SECONDS_BETWEEN_CALLS = INGEST["seconds_between_calls"]
+MAX_RETRIES = INGEST["max_retries"]
 
 
 def fetch_day(ticker, day):
@@ -32,7 +31,7 @@ def fetch_day(ticker, day):
                 raise
 
 
-def backfill(tickers=None, days=7):
+def backfill(tickers=None, days=INGEST["days"]):
     """Fill the database with the past `days` days of news for each ticker.
 
     Covers today and the `days` days before it. Each ticker-day is saved in its
@@ -44,7 +43,7 @@ def backfill(tickers=None, days=7):
 
     today = date.today()
     start = today - timedelta(days=days)
-    conn = store_news.init_db()
+    conn = db_ops.init_db()
 
     total_fetched = 0
     total_new = 0
@@ -61,7 +60,7 @@ def backfill(tickers=None, days=7):
                     if not article.get("related"):
                         article["related"] = ticker
 
-                new = store_news.store_articles(conn, articles)
+                new = db_ops.store_articles(conn, articles)
                 total_fetched += len(articles)
                 ticker_new += new
 
@@ -81,4 +80,4 @@ def backfill(tickers=None, days=7):
 
 
 if __name__ == "__main__":
-    backfill(days=7)
+    backfill()

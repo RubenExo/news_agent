@@ -11,3 +11,7 @@ db/*.db
 
 # IDE
 .idea/
+
+# Frontend
+node_modules/
+frontend/dist/

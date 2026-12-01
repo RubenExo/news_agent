@@ -1,0 +1,20 @@
+{
+  "tickers": ["NVDA", "MSFT", "GOOGL", "AMZN", "TSM", "AMD"],
+
+  "ingest": {
+    "days": 4,
+    "seconds_between_calls": 1.1,
+    "max_retries": 3
+  },
+
+  "fetch": {
+    "previous_days": 10
+  },
+
+  "relevance": {
+    "backend": "torch",
+    "max_batch": 256,
+    "max_summary_chars": 1500,
+    "partly_weight": 0.5
+  }
+}

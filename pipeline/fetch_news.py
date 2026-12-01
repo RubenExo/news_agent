@@ -3,9 +3,11 @@ import time
 import requests
 import os
 
+from pipeline.config import TICKERS, FETCH
+
 API_KEY = os.environ["FINNHUB_API_KEY"]
 BASE_URL = "https://finnhub.io/api/v1"
-DEFAULT_PREVIOUS_DAYS = 10
+DEFAULT_PREVIOUS_DAYS = FETCH["previous_days"]
 
 def get_general_news(category="general"):
     response = requests.get(
@@ -40,7 +42,7 @@ def get_multiple_companies(tickers=None, from_date=None, to_date=None, previous_
     (default: DEFAULT_PREVIOUS_DAYS).
     """
     if tickers is None:
-        tickers = ["NVDA", "AAPL"]
+        tickers = TICKERS
     if previous_days is None:
         previous_days = DEFAULT_PREVIOUS_DAYS
     if to_date is None:
@@ -79,10 +81,9 @@ def get_multiple_companies(tickers=None, from_date=None, to_date=None, previous_
 
     return list(unique_articles.values())
 
-
 def main():
     yesterday = (date.today() - timedelta(days=1)).isoformat()
-    articles = get_multiple_companies(["NVDA", "AAPL", "MSFT"], from_date=yesterday)
+    articles = get_multiple_companies(from_date=yesterday)
 
     print(f"{len(articles)} unique articles\n")
     for article in articles[:20]:
@@ -91,5 +92,5 @@ def main():
         print(f"{dt:%Y-%m-%d %H:%M} | {tickers:<15} | {article['source']:<12} | {article['headline']}")
 
 
-# if __name__ == "__main__":
-#     main()
+if __name__ == "__main__":
+    main()
