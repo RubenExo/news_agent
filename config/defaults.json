@@ -12,9 +12,16 @@
   },
 
   "relevance": {
-    "backend": "torch",
-    "max_batch": 256,
-    "max_summary_chars": 1500,
-    "partly_weight": 0.5
+    "ollama_url": "http://localhost:11434",
+    "model": "qwen3:8b",
+    "workers": 4,
+    "save_every": 50,
+    "max_summary_chars": 1500
+  },
+
+  "impact": {
+    "model": "openai/gpt-oss-120b",
+    "reasoning_effort": "low",
+    "timeout_seconds": 60
   }
 }

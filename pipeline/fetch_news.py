@@ -34,6 +34,31 @@ def get_company_news(ticker="NVDA", from_date=None, to_date=None):
     response.raise_for_status()  # raises an error on 401/403/429 instead of continuing silently
     return response.json()
 
+def get_company_profile(ticker):
+    """Company details from Finnhub's /stock/profile2 (free tier).
+
+    Returns a dict with name, country, exchange and industry, or None when
+    Finnhub has no profile for the ticker (it answers {} for ETFs, typos and
+    delisted stocks, with a 200 status rather than an error).
+    """
+    response = requests.get(
+        f"{BASE_URL}/stock/profile2",
+        headers={"X-Finnhub-Token": API_KEY},
+        params={"symbol": ticker},
+        timeout=10,
+    )
+    response.raise_for_status()
+    profile = response.json()
+
+    if not profile.get("name"):
+        return None
+    return {
+        "name": profile["name"],
+        "country": profile.get("country"),
+        "exchange": profile.get("exchange"),
+        "industry": profile.get("finnhubIndustry"),
+    }
+
 def get_multiple_companies(tickers=None, from_date=None, to_date=None, previous_days=None):
     """Fetch company news for several tickers, deduplicated on URL.
 

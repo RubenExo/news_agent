@@ -25,5 +25,9 @@ CREATE INDEX IF NOT EXISTS idx_article_company_company ON article_company(compan
 CREATE TABLE IF NOT EXISTS companies (
     id           INTEGER PRIMARY KEY,
     company_name TEXT,
-    ticker       TEXT UNIQUE NOT NULL
+    ticker       TEXT UNIQUE NOT NULL,
+    -- Filled in from Finnhub's /stock/profile2; NULL = not looked up yet
+    country      TEXT,
+    exchange     TEXT,
+    industry     TEXT
 );
