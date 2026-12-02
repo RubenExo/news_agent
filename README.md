@@ -32,10 +32,6 @@ listed company the article affects. A React frontend shows the results.
    names that aren't in the database yet are added, but only if Finnhub knows
    the ticker. `articles.impact_scored_at` marks an article as done.
 
-   Every answer is also saved to `data/impact_results.jsonl`, keyed by article
-   URL. If the database is wiped and the articles are fetched again, the next
-   impact run puts the saved answers back without calling Groq.
-
 Each relevance model can also write to its own column (`relevance_qwen`,
 `relevance_jeff`), so models can be compared on the same articles. In a test
 on ~1,200 articles, Qwen clearly beat [Jeff](https://github.com/firelex/jeff):
@@ -62,7 +58,6 @@ pipeline/
   score_impact.py       impact scoring through Groq
   api.py                read-only JSON API for the frontend
 frontend/               React app that shows articles, relevance and impact
-data/impact_results.jsonl  saved impact answers (survives a database wipe)
 db_schema/schema.sql    table definitions
 db/news.db              the database (not in git)
 ```

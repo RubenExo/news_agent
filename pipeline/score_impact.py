@@ -5,10 +5,6 @@ likely stock impact. Each one is stored in article_company.impact (-1..1).
 Companies the LLM names that aren't in the database yet are added, but only
 when Finnhub knows the ticker, so private companies and made-up tickers are
 skipped. articles.impact_scored_at marks an article as done.
-
-Every answer is also appended to data/impact_results.jsonl, keyed by article
-URL. If the database is wiped and the articles are fetched again, the saved
-answers are put back without calling Groq (restore_saved_results).
 """
 import json
 import os
@@ -30,9 +26,6 @@ MAX_RETRIES = IMPACT["max_retries"]              # retries when Groq rate-limits
 # Per-minute limits ask for waits of a few minutes; the daily limit asks for
 # much longer. Anything over this is treated as "done for today".
 MAX_WAIT_SECONDS = 600
-
-# One JSON object per line: the LLM's answer for one article. Survives a database wipe.
-RESULTS_PATH = db_ops.PROJECT_ROOT / "data" / "impact_results.jsonl"
 
 
 class DailyLimitReached(Exception):
@@ -131,77 +124,6 @@ def chat_with_retry(messages, json_schema=None):
             time.sleep(wait)
 
 
-def load_saved_results():
-    """Saved LLM answers from RESULTS_PATH, as {url: record}. Later lines win."""
-    if not RESULTS_PATH.exists():
-        return {}
-    saved = {}
-    with open(RESULTS_PATH, encoding="utf-8") as f:
-        for line in f:
-            if line.strip():
-                record = json.loads(line)
-                saved[record["url"]] = record
-    return saved
-
-
-def save_result(article, companies, analysed_at=None):
-    """Append one article's LLM answer to RESULTS_PATH."""
-    RESULTS_PATH.parent.mkdir(exist_ok=True)
-    record = {
-        "url": article["url"],
-        "finnhub_id": article["finnhub_id"],
-        "headline": article["headline"],
-        "model": MODEL,
-        "analysed_at": analysed_at or int(time.time()),
-        "companies": companies,
-    }
-    with open(RESULTS_PATH, "a", encoding="utf-8") as f:
-        f.write(json.dumps(record, ensure_ascii=False) + "\n")
-
-
-def restore_saved_results(conn):
-    """Put saved answers back for articles in the database that aren't analysed yet.
-
-    No Groq calls. Matches on URL, so it works after a wipe and re-fetch,
-    when article ids have changed. Returns how many articles were restored.
-    """
-    saved = load_saved_results()
-    if not saved:
-        return 0
-    restored = 0
-    for article in conn.execute("SELECT id, url FROM articles WHERE impact_scored_at IS NULL").fetchall():
-        record = saved.get(article["url"])
-        if record:
-            store_impacts(conn, article["id"], record["companies"], analysed_at=record["analysed_at"])
-            restored += 1
-    return restored
-
-
-def save_existing_results(conn):
-    """Write analysed articles that aren't in RESULTS_PATH yet (for example ones
-    analysed before the file existed), rebuilt from the database."""
-    saved = load_saved_results()
-    names = {value: name for name, value in IMPACT_LEVELS.items()}
-    written = 0
-    for article in conn.execute(
-        "SELECT id, url, finnhub_id, headline, impact_scored_at FROM articles WHERE impact_scored_at IS NOT NULL"
-    ).fetchall():
-        if article["url"] in saved:
-            continue
-        companies = [
-            {"ticker": row["ticker"], "name": row["company_name"] or "", "impact": names[row["impact"]]}
-            for row in conn.execute(
-                """SELECT c.ticker, c.company_name, ac.impact FROM article_company ac
-                   JOIN companies c ON c.id = ac.company_id
-                   WHERE ac.article_id = ? AND ac.impact IS NOT NULL""",
-                (article["id"],),
-            )
-        ]
-        save_result(article, companies, analysed_at=article["impact_scored_at"])
-        written += 1
-    return written
-
-
 def articles_to_analyse(conn, limit=MAX_ARTICLES):
     """Newest articles not analysed yet that are relevant enough to at least one company.
     limit=None means all of them."""
@@ -250,7 +172,7 @@ def ask_impact(conn, article):
     return json.loads(reply)["companies"]
 
 
-def store_impacts(conn, article_id, companies, analysed_at=None):
+def store_impacts(conn, article_id, companies):
     """Save each company's impact for this article and mark the article as analysed.
 
     Adds missing companies (if Finnhub knows them) and missing article links.
@@ -281,20 +203,16 @@ def store_impacts(conn, article_id, companies, analysed_at=None):
 
         conn.execute(
             "UPDATE articles SET impact_scored_at = ? WHERE id = ?",
-            (analysed_at or int(time.time()), article_id),
+            (int(time.time()), article_id),
         )
     return stored, skipped
 
 
 def score_new_articles(limit=MAX_ARTICLES):
     """Analyse up to `limit` relevant articles that haven't been analysed yet
-    (limit=None: all of them). Saved answers are restored first, for free."""
+    (limit=None: all of them)."""
     conn = db_ops.init_db()
     try:
-        restored = restore_saved_results(conn)
-        if restored:
-            print(f"Impact: restored {restored} saved results from {RESULTS_PATH.name}")
-
         articles = articles_to_analyse(conn, limit)
         if not articles:
             print("Impact: nothing to analyse")
@@ -312,7 +230,6 @@ def score_new_articles(limit=MAX_ARTICLES):
                 print(f"  article {article['id']}: Groq call failed ({e}); will retry next run")
                 continue
 
-            save_result(article, companies)  # saved before the database, so it's never lost
             stored, skipped = store_impacts(conn, article["id"], companies)
             done += 1
             print(f"  {article['headline'][:70]}")
