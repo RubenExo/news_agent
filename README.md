@@ -5,7 +5,11 @@ each article is to each company with a local LLM
 ([Qwen3 8B](https://ollama.com/library/qwen3) running in
 [Ollama](https://ollama.com)). Relevant articles then go to a larger LLM on
 [Groq](https://groq.com), which rates the likely effect on the stock of every
-listed company the article affects. A React frontend shows the results.
+listed company the article affects. A React frontend shows the results, and an
+agent answers questions about the news ("Why might NVDA be moving lately?")
+from the stored articles.
+
+![Asking the agent about Microsoft in the frontend](docs/agent-chat.jpg)
 
 ## Pipeline
 
@@ -30,7 +34,11 @@ listed company the article affects. A React frontend shows the results.
    negative, negative, neutral, positive or strongly positive. These are
    stored in `article_company.impact` as -1, -0.5, 0, 0.5 and 1. Companies it
    names that aren't in the database yet are added, but only if Finnhub knows
-   the ticker. `articles.impact_scored_at` marks an article as done.
+   the ticker **and** Finnhub's company name matches the name the LLM gave.
+   That second check catches real tickers that belong to another company
+   (the LLM once gave ANTH, Anthera Pharmaceuticals, for Anthropic). The
+   prompt also tells the model to copy tickers from the article where it can.
+   `articles.impact_scored_at` marks an article as done.
 
    Every answer is also saved to `data/impact_results.jsonl`, keyed by article
    URL. If the database is wiped and the articles are fetched again, the next
@@ -42,6 +50,32 @@ on ~1,200 articles, Qwen clearly beat [Jeff](https://github.com/firelex/jeff):
 Jeff's `passage-relevant` model is built for question answering and scored
 articles plainly about a company (e.g. "Can Microsoft Stock Hit $680?") near 0.
 Jeff is kept as an optional extra; see [Optional: Jeff](#optional-jeff).
+
+After the impact step, `main.py` scores relevance once more for the
+article-company links the impact step added.
+
+## Agent
+
+`pipeline/agent.py` answers questions about the stored news with
+`openai/gpt-oss-20b` on Groq, using tool calling (a form of agentic RAG: the
+model picks what to retrieve, then answers only from what it got back). It has
+two tools:
+
+| Tool | Returns | Used for |
+|---|---|---|
+| `get_recent_articles` | A company's newest articles that are at least `secondary` relevant | "What's happening with X lately?" |
+| `get_impactful_articles` | A company's articles with the strongest likely stock effect, either way | "Why might X be moving?" |
+
+The loop: send the question and the tool definitions; if the model asks for a
+tool, run the SQL query and send the articles back; repeat until it answers
+(at most 6 steps). The system prompt explains what the relevance and impact
+scores mean, gives the current time and the tracked companies by name, and
+asks for a short answer that cites its articles. The agent sees only news, not
+prices, so it's told to say what *may* explain a move, never what caused it.
+
+It uses a different model than the impact step because each Groq model has
+its own daily token limit, so the agent keeps working after an impact run has
+used up the 120b model's budget.
 
 ## Layout
 
@@ -60,8 +94,10 @@ pipeline/
       qwen_relevance.py Qwen scores into relevance_qwen
       jeff_relevance.py Jeff scores into relevance_jeff (optional)
   score_impact.py       impact scoring through Groq
-  api.py                read-only JSON API for the frontend
+  agent.py              question-answering agent (Groq tool calling)
+  api.py                JSON API for the frontend, including /api/ask for the agent
 frontend/               React app that shows articles, relevance and impact
+  src/AskAgent.jsx      the "Ask about the news" box
 data/impact_results.jsonl  saved impact answers (survives a database wipe)
 db_schema/schema.sql    table definitions
 db/news.db              the database (not in git)
@@ -133,10 +169,12 @@ setx GROQ_API_KEY "your-key"
 ```
 
 Running ingest or relevance scoring on their own doesn't need this key, but
-`main.py` does, since it ends with the impact step.
+`main.py` and the agent do.
 
-The free tier has a daily token limit. When it's used up, the impact step
-stops cleanly and the rest is picked up on a later run.
+The free tier has a daily token limit per model (200K tokens for
+`gpt-oss-120b` at the time of writing, about 300 articles). It refills
+gradually rather than at midnight. When it's used up, the impact step stops
+cleanly and the rest is picked up on a later run.
 
 ## Running
 
@@ -165,11 +203,18 @@ Or run one step on its own. Use `-m` so the `pipeline` imports resolve:
 .\venv\Scripts\python -m pipeline.score_impact
 ```
 
-The impact step analyses up to `impact.max_articles_per_run` articles. Add
-`all` to analyse every relevant article:
+The impact step analyses up to `impact.max_articles_per_run` articles (`null`,
+the default, means all of them). Add `all` to analyse every relevant article
+whatever the setting:
 
 ```powershell
 .\venv\Scripts\python -m pipeline.score_impact all
+```
+
+Ask the agent a question in the terminal:
+
+```powershell
+.\venv\Scripts\python -m pipeline.agent
 ```
 
 Every step is safe to re-run: stored articles are skipped, and only unscored
@@ -204,7 +249,14 @@ npm --prefix frontend run dev
 
 Open http://localhost:5173. The API serves the database read-only on
 http://127.0.0.1:8000 (`/api/companies`, `/api/articles?ticker=NVDA`), and the
-app reaches it through Vite's proxy.
+app reaches it through Vite's proxy. Set `API_URL` before `npm run dev` to use
+an API on another address.
+
+The "Ask about the news" box at the top posts to `/api/ask`, which runs the
+agent. Only that endpoint needs `GROQ_API_KEY` (and `FINNHUB_API_KEY`); the
+agent is loaded on the first question, so the rest of the page works without
+them. The agent can only look up the companies in `tickers`, even though other
+companies may have a tab.
 
 ## Configuration
 
@@ -226,8 +278,10 @@ Edit `config/defaults.json`:
 | `impact.reasoning_effort` | How much the impact model reasons before answering |
 | `impact.timeout_seconds` | Timeout for each Groq request |
 | `impact.min_relevance` | Only articles at least this relevant to some company are analysed (0.6 = secondary) |
-| `impact.max_articles_per_run` | Most articles analysed per run, to stay within Groq's free limit |
+| `impact.max_articles_per_run` | Most articles analysed per run; `null` = no cap, stop at Groq's daily limit |
 | `impact.max_retries` | Retries when Groq rate-limits a call |
+| `agent.model` | Groq model the agent uses (its own daily limit, separate from the impact model's) |
+| `agent.reasoning_effort` | How much the agent model reasons before answering |
 
 ## Optional: Jeff
 
