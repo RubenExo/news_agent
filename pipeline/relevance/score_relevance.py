@@ -64,7 +64,9 @@ def score_all_companies(rescore=False):
         total += stored
 
     print(f"Done: {total} articles scored across {len(tickers)} companies")
+
     return total
+
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import AskAgent from "./AskAgent.jsx";
 
 // Relevance is stored 0..1 in four steps (none, mentioned, secondary, primary).
 const LEVELS = ["None", "Mentioned", "Secondary", "Primary"];
@@ -99,6 +100,8 @@ export default function App() {
         <h1>Company news</h1>
         <p>Articles ranked by how much they're about each company, with the likely effect on its stock where analysed.</p>
       </header>
+
+      {!error && <AskAgent />}
 
       {error && <p className="notice">{error}</p>}
 

@@ -134,11 +134,46 @@ def fill_company_profile(conn, ticker):
     )
     print(f"{ticker}: {profile['name']} ({profile['industry']}, {profile['country']})")
 
-def get_or_add_listed_company(conn, ticker):
+# Words that say nothing about which company it is. Without this list, "Bank of
+# America" would match "Bank of New York Mellon" on "bank".
+NAME_FILLER_WORDS = {
+    "inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited",
+    "plc", "pbc", "llc", "lp", "sa", "nv", "ag", "se", "spa", "the", "and", "of",
+    "holdings", "holding", "group", "class", "adr", "international", "global",
+    "technologies", "technology", "systems", "industries", "bank", "financial",
+}
+
+
+def _name_words(name):
+    """The words of a company name that identify it, lowercased, punctuation removed."""
+    cleaned = "".join(ch if ch.isalnum() else " " for ch in name.lower())
+    return [w for w in cleaned.split() if w not in NAME_FILLER_WORDS]
+
+
+def names_match(llm_name, finnhub_name):
+    """Loose check that two names mean the same company: "Nvidia" vs "NVIDIA Corp",
+    "IBM" vs "International Business Machines Corp". Meant to catch a wrong
+    ticker (ANTH = Anthera Pharmaceuticals, not Anthropic), not small spelling
+    differences, so it errs on the side of a match."""
+    llm_words, finnhub_words = _name_words(llm_name), _name_words(finnhub_name)
+    if not llm_words or not finnhub_words:
+        return True  # nothing left to compare, e.g. a name that was only "Inc"
+    if set(llm_words) & set(finnhub_words):
+        return True
+    # Initials, either way round: "IBM" vs "International Business Machines".
+    # Initials use every word, filler included ("International" counts).
+    def initials(name):
+        return "".join(w[0] for w in "".join(c if c.isalnum() else " " for c in name.lower()).split())
+    return "".join(llm_words) in initials(finnhub_name) or "".join(finnhub_words) in initials(llm_name)
+
+
+def get_or_add_listed_company(conn, ticker, expected_name=None):
     """The company's id, adding it first if it's new and Finnhub knows the ticker.
 
     Unlike get_or_create_company, a ticker Finnhub has no profile for is never
     added, so a made-up or private-company ticker from the LLM can't get in.
+    With expected_name (the name the LLM gave), a new ticker whose Finnhub name
+    doesn't match is also refused: the ticker exists, but it's another company.
     Returns None for those. Doesn't commit: runs in the caller's transaction.
     """
     row = conn.execute("SELECT id FROM companies WHERE ticker = ?", (ticker,)).fetchone()
@@ -151,6 +186,10 @@ def get_or_add_listed_company(conn, ticker):
         print(f"Could not check {ticker} on Finnhub: {e}")
         return None
     if profile is None:
+        return None
+    if expected_name and not names_match(expected_name, profile["name"]):
+        print(f"Not adding {ticker}: the LLM meant {expected_name!r}, "
+              f"but on Finnhub {ticker} is {profile['name']!r}")
         return None
 
     cur = conn.execute(

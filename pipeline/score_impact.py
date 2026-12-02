@@ -24,7 +24,7 @@ BASE_URL = "https://api.groq.com/openai/v1"  # Groq speaks the OpenAI chat forma
 MODEL = IMPACT["model"]
 
 MIN_RELEVANCE = IMPACT["min_relevance"]          # only articles at least this relevant to a company
-MAX_ARTICLES = IMPACT["max_articles_per_run"]    # caps Groq usage per run (free daily token limit)
+MAX_ARTICLES = IMPACT["max_articles_per_run"]    # caps Groq usage per run; null (None) = no cap, stop at the daily limit
 MAX_RETRIES = IMPACT["max_retries"]              # retries when Groq rate-limits a call
 
 # Per-minute limits ask for waits of a few minutes; the daily limit asks for
@@ -33,6 +33,14 @@ MAX_WAIT_SECONDS = 600
 
 # One JSON object per line: the LLM's answer for one article. Survives a database wipe.
 RESULTS_PATH = db_ops.PROJECT_ROOT / "data" / "impact_results.jsonl"
+
+
+# Tickers the LLM gives that should be stored as another ticker. The Finnhub
+# check only proves a ticker exists, not that it's the company the LLM meant.
+TICKER_ALIASES = {
+    "GOOG": "GOOGL",  # Alphabet's other share class; keep all Alphabet news on one ticker
+    "ANTH": "ANT",    # ANTH is Anthera Pharmaceuticals (defunct OTC); Anthropic is ANT
+}
 
 
 class DailyLimitReached(Exception):
@@ -77,6 +85,8 @@ List every publicly traded company the article is about or clearly affects:
 Always include every company under "Linked companies".
 
 Use each company's main US-listed ticker (NYSE or Nasdaq; the ADR for foreign companies, for example TSM for TSMC).
+Use the ticker exactly as written in the article when it gives one. Otherwise use a ticker only when you know it well;
+if you're unsure which ticker a company trades under, leave that company out.
 Leave out private companies and companies with no stock listing.
 
 For each company, rate the likely short-term effect of this news on its stock price:
@@ -233,13 +243,23 @@ def linked_companies(conn, article_id):
     ).fetchall()
 
 
+def tracked_companies_text(conn):
+    """The tracked tickers with their names, one per line, so the LLM sees
+    "TSM: Taiwan Semiconductor Manufacturing" and not just "TSM"."""
+    names = dict(conn.execute(
+        f"SELECT ticker, company_name FROM companies WHERE ticker IN ({','.join('?' * len(TICKERS))})",
+        TICKERS,
+    ).fetchall())
+    return "\n".join(f"- {t}: {names.get(t) or 'name unknown'}" for t in TICKERS)
+
+
 def ask_impact(conn, article):
     """One Groq call: every affected company and its impact level, as a list of dicts."""
     linked = linked_companies(conn, article["id"])
     linked_text = "\n".join(f"- {c['ticker']}: {c['company_name'] or 'name unknown'}" for c in linked)
     user = (
         f"Linked companies:\n{linked_text or '- none'}\n\n"
-        f"Companies we track: {', '.join(TICKERS)}\n\n"
+        f"Companies we track:\n{tracked_companies_text(conn)}\n\n"
         f"Headline: {article['headline']}\n"
         f"Summary: {article['summary'] or '(no summary)'}"
     )
@@ -260,11 +280,12 @@ def store_impacts(conn, article_id, companies, analysed_at=None):
     with conn:
         for company in companies:
             ticker = company["ticker"].strip().upper()
+            ticker = TICKER_ALIASES.get(ticker, ticker)
             if not ticker or ticker in seen:
                 continue
             seen.add(ticker)
 
-            company_id = db_ops.get_or_add_listed_company(conn, ticker)
+            company_id = db_ops.get_or_add_listed_company(conn, ticker, expected_name=company["name"])
             if company_id is None:
                 skipped.append(ticker)
                 continue
@@ -317,7 +338,7 @@ def score_new_articles(limit=MAX_ARTICLES):
             done += 1
             print(f"  {article['headline'][:70]}")
             print(f"    {', '.join(stored) or 'no listed companies'}"
-                  + (f"  (not on Finnhub, skipped: {', '.join(skipped)})" if skipped else ""))
+                  + (f"  (skipped, not on Finnhub or another company: {', '.join(skipped)})" if skipped else ""))
     finally:
         conn.close()
 

@@ -24,7 +24,12 @@
     "reasoning_effort": "low",
     "timeout_seconds": 60,
     "min_relevance": 0.6,
-    "max_articles_per_run": 50,
+    "max_articles_per_run": null,
     "max_retries": 3
+  },
+
+  "agent": {
+    "model": "openai/gpt-oss-20b",
+    "reasoning_effort": "low"
   }
 }

@@ -11,3 +11,4 @@ INGEST = DEFAULTS["ingest"]
 FETCH = DEFAULTS["fetch"]
 RELEVANCE = DEFAULTS["relevance"]
 IMPACT = DEFAULTS["impact"]
+AGENT = DEFAULTS["agent"]  # its own model, so it has its own Groq daily token limit
