@@ -1,15 +1,53 @@
 # news_agent
 
+**An LLM pipeline that reads company news, works out which articles matter,
+rates their likely effect on the stock, and answers questions like "Why might
+NVDA be moving lately?"**
+
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![React](https://img.shields.io/badge/React-frontend-61DAFB?logo=react&logoColor=black)
+![SQLite](https://img.shields.io/badge/SQLite-storage-003B57?logo=sqlite&logoColor=white)
+![Ollama](https://img.shields.io/badge/Ollama-Qwen3_8B-000000?logo=ollama&logoColor=white)
+![Groq](https://img.shields.io/badge/Groq-gpt--oss-F55036)
+
 Pulls company news from Finnhub, stores it in SQLite, and scores how relevant
 each article is to each company with a local LLM
 ([Qwen3 8B](https://ollama.com/library/qwen3) running in
 [Ollama](https://ollama.com)). Relevant articles then go to a larger LLM on
 [Groq](https://groq.com), which rates the likely effect on the stock of every
 listed company the article affects. A React frontend shows the results, and an
-agent answers questions about the news ("Why might NVDA be moving lately?")
-from the stored articles.
+agent answers questions about the news from the stored articles.
 
-![Asking the agent about Microsoft in the frontend](docs/agent-chat.jpg)
+![The agent answering "Why might NVDA be moving lately?", citing the articles it used](docs/agent-chat.png)
+
+![NVIDIA articles sorted by biggest likely impact on the stock, with the other companies each article moves](docs/impact-view.png)
+
+## Highlights
+
+- **Two-stage scoring.** A small local model scores every article first, so
+  only the relevant ones go to the larger hosted model.
+- **Catches made-up tickers.** Every ticker the LLM names is checked against
+  Finnhub, and the company name has to match too. That caught the model giving
+  ANTH (Anthera Pharmaceuticals) for Anthropic.
+- **Agentic RAG.** The agent picks which articles to retrieve with tool calls,
+  answers only from them, and cites its sources.
+- **Measured, not assumed.** Qwen was compared with a second relevance model
+  on ~1,200 articles before it was chosen.
+- **Works within free tiers.** Impact answers are cached to a file, and the
+  agent uses a separate model with its own daily token limit.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  A[Finnhub<br/>company news] -->|ingest| B[(SQLite)]
+  B <-->|relevance| C[Qwen3 8B<br/>local, Ollama]
+  B <-->|stock impact| D[gpt-oss-120b<br/>Groq]
+  B --> E[JSON API]
+  E --> F[React frontend]
+  F -->|question| G[Agent<br/>gpt-oss-20b, Groq]
+  G -->|tool calls| B
+```
 
 ## Pipeline
 
