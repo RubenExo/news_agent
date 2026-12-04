@@ -39,7 +39,7 @@ agent answers questions about the news from the stored articles.
 ## How it fits together
 
 ```mermaid
-flowchart LR
+flowchart TD
   A[Finnhub<br/>company news] -->|ingest| B[(SQLite)]
   B <-->|relevance| C[Qwen3 8B<br/>local, Ollama]
   B <-->|stock impact| D[gpt-oss-120b<br/>Groq]
